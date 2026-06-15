@@ -10,3 +10,6 @@ instructor-portal/
 dist/
 .cache/
 coverage/
+
+pgsql/
+postgres.zip
