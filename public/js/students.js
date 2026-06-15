@@ -10,8 +10,7 @@ async function loadStudentsPage() {
 }
 
 function downloadStudentTemplate() {
-    var csv = 'first_name,last_name,email,phone,stream,emergency_contact\nJohn,Doe,john@email.com,+254712345678,Love,+254733000000\nJane,Smith,jane@email.com,+254712345679,Joy,+254733000001';
-    downloadFile(csv, 'student_import_template.csv', 'text/csv');
+    window.open('/api/settings/template?token=' + localStorage.getItem('token'), '_blank');
     showToast('Template downloaded! Fill it and upload.','success');
 }
 

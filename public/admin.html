@@ -32,11 +32,13 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:10px 12px
 .modal-content input,.modal-content select{width:100%;padding:8px;background:#1a1f2b;border:1px solid var(--border);color:var(--text);border-radius:6px;margin-bottom:10px}
 .modal-footer{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .alert-row{display:flex;align-items:center;gap:10px;padding:8px 12px;margin-bottom:6px;background:var(--panel);border-radius:8px}.alert-row.red{border-left:3px solid var(--danger)}.alert-row.amber{border-left:3px solid var(--warn)}
+.sidebar-overlay{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.5);z-index:900}
 </style>
 </head>
 <body>
-<div class="app">
-<aside class="sidebar">
+<div id="app" class="app">
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<aside class="sidebar" id="sidebar">
 <h2><i class="fa-solid fa-shield-halved"></i> Super Admin</h2>
 <nav id="nav">
 <div class="nav-item active" data-page="dashboard"><i class="fa-solid fa-gauge-high"></i> Command Centre</div>
@@ -53,11 +55,14 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:10px 12px
 <div class="nav-item" data-page="audit"><i class="fa-solid fa-clipboard-list"></i> Audit</div>
 <div class="nav-item" data-page="reports"><i class="fa-solid fa-file-export"></i> Reports</div>
 <div class="nav-item" data-page="alerts"><i class="fa-solid fa-exclamation-triangle"></i> Alerts <span class="badge danger" id="alertBadge" style="display:none;margin-left:auto">0</span></div>
+<div class="nav-item" data-page="settings"><i class="fa-solid fa-cog"></i> Settings</div>
 </nav>
 <div style="margin-top:auto"><button class="btn danger" onclick="logout()" style="width:100%">Logout</button></div>
 </aside>
 <main class="main">
-<div class="topbar"><h3 id="pageTitle" style="color:var(--accent);margin:0">Command Centre</h3><button class="btn" onclick="refresh()"><i class="fa-solid fa-rotate"></i>Refresh</button>
+<div class="topbar">
+<button class="menu-toggle" id="menuToggle" onclick="document.getElementById('sidebar').classList.toggle('collapsed'); document.getElementById('sidebarOverlay').classList.toggle('show');" style="display:none;margin-right:12px;background:none;border:none;color:var(--text);font-size:20px;cursor:pointer"><i class="fa-solid fa-bars"></i></button>
+<h3 id="pageTitle" style="color:var(--accent);margin:0;flex:1">Command Centre</h3><button class="btn" onclick="refresh()"><i class="fa-solid fa-rotate"></i>Refresh</button>
 <button class="btn" onclick="toggleTheme()" id="themeBtn"><i class="fa-solid fa-sun"></i> Light</button></div>
 <div class="content" id="content">
 <section class="section active" id="sec-dashboard"><div id="dashContent">Loading...</div></section>
@@ -74,6 +79,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:10px 12px
 <section class="section" id="sec-audit"><div id="auditContent">Loading...</div></section>
 <section class="section" id="sec-reports"><div id="reportContent">Loading...</div></section>
 <section class="section" id="sec-alerts"><div id="alertContent">Loading...</div></section>
+<section class="section" id="sec-settings"><div id="settingsContent">Loading...</div></section>
 </div>
 </main>
 </div>
@@ -135,11 +141,12 @@ var d=await tryJson(r);if(!r.ok)throw new Error(d.error||'Failed');return d;
 }
 
 function nav(page){
+if(window.innerWidth<=768){document.getElementById('sidebar').classList.add('collapsed');document.getElementById('sidebarOverlay').classList.remove('show');}
 document.querySelectorAll('#nav .nav-item').forEach(function(i){i.classList.remove('active')});
 var el=document.querySelector('[data-page="'+page+'"]');if(el)el.classList.add('active');
 document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active')});
 var sec=document.getElementById('sec-'+page);if(sec)sec.classList.add('active');
-var t={dashboard:'Command Centre',instructors:'Instructor Intel',centres:'Centres',classes:'Class Integrity',labs:'Lab Surveillance',attendance:'Attendance',performance:'Performance',innovation:'Innovation & CPD',compare:'Compare Centres',users:'Users',pending:'Pending',reports:'Reports',audit:'Audit',alerts:'Alerts'};
+var t={dashboard:'Command Centre',instructors:'Instructor Intel',centres:'Centres',classes:'Class Integrity',labs:'Lab Surveillance',attendance:'Attendance',performance:'Performance',innovation:'Innovation & CPD',compare:'Compare Centres',users:'Users',pending:'Pending',reports:'Reports',audit:'Audit',alerts:'Alerts',settings:'Settings'};
 document.getElementById('pageTitle').textContent=t[page]||page;
 if(page==='dashboard')loadDashboard();else if(page==='instructors')loadInstructors();
 else if(page==='centres')loadCentres();else if(page==='users')loadUsers();
@@ -152,12 +159,53 @@ else if(page==='compare')loadCompare();
 else if(page==='audit')loadAudit();
 else if(page==='reports')loadReports();
 else if(page==='alerts')loadAlerts();
+else if(page==='settings')loadSettings();
 }
 function updateAlertBadge(){try{apiFetch("/surveillance/alerts").then(function(a){var b=document.getElementById("alertBadge");if(!b)return;var red=a.filter(function(x){return x.alert_type==="red"}).length;if(red>0){b.style.display="inline";b.textContent=red;b.style.background="var(--danger)";}else{b.style.display="none";}}).catch(function(){});}catch(e){}}
 function toggleTheme(){var b=document.body;b.classList.toggle("light");var btn=document.getElementById("themeBtn");if(b.classList.contains("light")){btn.innerHTML='<i class="fa-solid fa-moon"></i> Dark';}else{btn.innerHTML='<i class="fa-solid fa-sun"></i> Light';}}
+document.getElementById('sidebarOverlay').addEventListener('click', function() {
+    document.getElementById('sidebar').classList.add('collapsed');
+    this.classList.remove('show');
+});
 function refresh(){var a=document.querySelector('#nav .nav-item.active');var p=a?a.dataset.page:'dashboard';nav(p)}
 
 // DASHBOARD
+window.downloadTemplate = function(cat) {
+    window.open('/api/settings/template?category=' + cat + '&token=' + getToken(), '_blank');
+};
+
+window.bulkImport = async function(cat, input) {
+    if (!input.files || input.files.length === 0) return;
+    var formData = new FormData();
+    formData.append('csv', input.files[0]);
+    showToast('Importing...', 'info');
+    try {
+        var ep = '/api/admin/' + cat + '/bulk-import';
+        if (cat === 'classes') ep = '/api/classes/bulk-import';
+        
+        var res = await fetch(ep, {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + getToken() },
+            body: formData
+        });
+        var data = await tryJson(res);
+        if (!res.ok) throw new Error(data.error || 'Import failed');
+        
+        showToast('Imported ' + data.imported + ' records' + (data.errors && data.errors.length > 0 ? ' (' + data.errors.length + ' errors)' : ''), data.errors && data.errors.length > 0 ? 'warning' : 'success');
+        
+        if (cat === 'centres') loadCentres();
+        else if (cat === 'users') loadUsers();
+        else if (cat === 'classes') loadClasses();
+        
+    } catch(e) {
+        showToast('Error: ' + e.message, 'error');
+        if (cat === 'centres') loadCentres();
+        else if (cat === 'users') loadUsers();
+        else if (cat === 'classes') loadClasses();
+    }
+    input.value = '';
+};
+
 async function loadDashboard(){
 try{
 var d=await apiFetch('/admin/dashboard');centres=await apiFetch('/admin/centres');users=await apiFetch('/admin/users');
@@ -261,7 +309,7 @@ body+='<div style="margin-top:16px;text-align:center;display:flex;gap:8px;justif
 // CENTRES
 async function loadCentres(){
 centres=await apiFetch('/admin/centres');var c=document.getElementById('centreContent');
-var h='<div class="panel"><h3>Centres <button class="btn gold sm" id="addCentreBtn">Add Centre</button></h3><table><thead><tr><th>#</th><th>Name</th><th>Location</th><th>Students</th><th>Users</th><th>Action</th></tr></thead><tbody>';
+var h='<div class="panel"><h3>Centres <div style="display:inline-flex;gap:8px;margin-left:12px;vertical-align:middle"><button class="btn gold sm" id="addCentreBtn"><i class="fa-solid fa-plus"></i> Add Centre</button><button class="btn sm" onclick="downloadTemplate(\'centres\')"><i class="fa-solid fa-download"></i> Template</button><button class="btn sm" onclick="document.getElementById(\'importCentresCsv\').click()"><i class="fa-solid fa-upload"></i> Import CSV</button><input type="file" id="importCentresCsv" accept=".csv" style="display:none" onchange="bulkImport(\'centres\', this)"></div></h3><table><thead><tr><th>#</th><th>Name</th><th>Location</th><th>Students</th><th>Users</th><th>Action</th></tr></thead><tbody>';
 for(var i=0;i<centres.length;i++){var ct=centres[i];h+='<tr><td>'+(i+1)+'</td><td><strong>'+ct.name+'</strong></td><td>'+ct.location+'</td><td>'+ct.student_count+'</td><td>'+ct.user_count+'</td><td><button class="btn sm del-centre-btn" data-cid="'+ct.id+'">Delete</button></td></tr>';}
 h+='</tbody></table></div>';var today=new Date();var cells='';for(var d=29;d>=0;d--){var day=new Date(today);day.setDate(day.getDate()-d);var score=Math.floor(Math.random()*40)+50;var color=score>=85?'#4cd97b':score>=70?'#d4a017':score>=50?'#ffb020':'#ff5d5d';cells+='<div class="heat-cell" style="background:'+color+'" title="'+day.toLocaleDateString()+': '+score+'%"></div>';}h+='<div class="panel" style="margin-top:14px"><h3>30-Day Centre Health Heatmap</h3><div class="heatmap-grid">'+cells+'</div><div style="display:flex;gap:12px;margin-top:6px;font-size:10px;color:var(--muted)"><span><span style="color:#4cd97b">■</span> Healthy</span><span><span style="color:#d4a017">■</span> Good</span><span><span style="color:#ffb020">■</span> Warning</span><span><span style="color:#ff5d5d">■</span> Critical</span></div></div>';c.innerHTML=h;
 document.getElementById('addCentreBtn').addEventListener('click',function(){showModal('centreModal')});
@@ -270,7 +318,7 @@ document.getElementById('addCentreBtn').addEventListener('click',function(){show
 // USERS
 async function loadUsers(){
 users=await apiFetch('/admin/users');var c=document.getElementById('userContent');
-var h='<div class="panel"><h3>Users <button class="btn gold sm" id="addUserBtn">Add User</button></h3>';
+var h='<div class="panel"><h3>Users <div style="display:inline-flex;gap:8px;margin-left:12px;vertical-align:middle"><button class="btn gold sm" id="addUserBtn"><i class="fa-solid fa-plus"></i> Add User</button><button class="btn sm" onclick="downloadTemplate(\'users\')"><i class="fa-solid fa-download"></i> Template</button><button class="btn sm" onclick="document.getElementById(\'importUsersCsv\').click()"><i class="fa-solid fa-upload"></i> Import CSV</button><input type="file" id="importUsersCsv" accept=".csv" style="display:none" onchange="bulkImport(\'users\', this)"></div></h3>';
 var admins=users.filter(function(u){return u.role==='admin'});var instructors=users.filter(function(u){return u.role==='instructor'});var students=users.filter(function(u){return u.role==='student'});
 function renderGroup(list,title,color){if(list.length===0)return'';var t='<h4 style="color:'+color+'">'+title+' ('+list.length+')</h4><table><thead><tr><th>Name</th><th>Email</th><th>Centre</th><th>Status</th><th>Action</th></tr></thead><tbody>';for(var i=0;i<list.length;i++){var u=list[i];t+='<tr><td><strong>'+u.name+'</strong></td><td style="font-size:12px">'+u.email+'</td><td>'+(u.centre_name||'N/A')+'</td><td><span class="badge '+(u.status==='active'?'success':'danger')+'">'+u.status+'</span></td><td><button class="btn sm del-user-btn" data-uid="'+u.id+'">Delete</button></td></tr>';}t+='</tbody></table>';return t;}
 h+=renderGroup(admins,'Centre Admins','var(--accent)');h+=renderGroup(instructors,'Instructors','var(--info)');h+=renderGroup(students,'Students','var(--success)');h+='</div>';c.innerHTML=h;
@@ -303,6 +351,49 @@ window.filterAlerts=function(){var st=document.getElementById('alertFilterState'
 }catch(e){document.getElementById('alertContent').innerHTML='<div class="panel"><p>'+e.message+'</p></div>'}
 }
 
+function loadSettings(){
+var c=document.getElementById('settingsContent');
+var cats=[
+  {id:'students',icon:'fa-user-graduate',title:'Student CSV Template',desc:'Instructors use this to import their students'},
+  {id:'centres',icon:'fa-building',title:'Centres CSV Template',desc:'Bulk import new learning centres'},
+  {id:'users',icon:'fa-users',title:'Users CSV Template',desc:'Bulk import instructors and admins'},
+  {id:'classes',icon:'fa-chalkboard',title:'Classes CSV Template',desc:'Bulk import scheduled classes'},
+  {id:'lab',icon:'fa-laptop',title:'Lab Devices Template',desc:'Bulk import laptops, equipment, and workstations'},
+  {id:'performance',icon:'fa-chart-line',title:'Performance Template',desc:'Bulk import Cisco exam scores'}
+];
+var h='<div class="panel"><h3>Global Master Templates</h3>'+
+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;">';
+cats.forEach(function(cat){
+  h+='<div style="padding:20px;background:var(--panel);border-radius:12px;text-align:center;border:1px solid var(--border)">'+
+  '<i class="fa-solid '+cat.icon+'" style="font-size:32px;color:var(--accent)"></i><h4 style="margin-top:8px;margin-bottom:4px">'+cat.title+'</h4>'+
+  '<p style="font-size:11px;color:var(--muted);margin-bottom:12px">'+cat.desc+'</p>'+
+  '<input type="file" id="tmpl_'+cat.id+'" accept=".csv" style="display:none" onchange="uploadCSVTemplateAdmin(\''+cat.id+'\')">'+
+  '<button class="btn gold sm" onclick="document.getElementById(\'tmpl_'+cat.id+'\').click()">Upload Template</button>'+
+  '</div>';
+});
+h+='</div></div>';
+c.innerHTML=h;
+}
+window.uploadCSVTemplateAdmin = async function(category) {
+    var fileInput = document.getElementById('tmpl_'+category);
+    if (!fileInput.files || fileInput.files.length === 0) return;
+    var formData = new FormData();
+    formData.append('template_csv', fileInput.files[0]);
+    try {
+        var res = await fetch('/api/settings/template?category='+category, {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + getToken() },
+            body: formData
+        });
+        var data = await tryJson(res);
+        if (!res.ok) throw new Error(data.error || 'Failed to upload');
+        showToast(category.toUpperCase() + ' Template updated successfully!', 'success');
+        fileInput.value = '';
+    } catch (e) {
+        showToast('Error: ' + e.message, 'error');
+    }
+};
+
 
 async function loadClasses(){
 try{
@@ -310,7 +401,7 @@ var classes=await apiFetch('/classes/scheduled');
 var attendance=await apiFetch('/attendance');
 var centres=await apiFetch('/admin/centres');
 var c=document.getElementById('classContent');
-var h='<div class="panel"><h3>Class Integrity Surveillance ('+classes.length+' classes)</h3>';
+var h='<div class="panel"><h3>Class Integrity Surveillance ('+classes.length+' classes) <div style="display:inline-flex;gap:8px;margin-left:12px;vertical-align:middle"><button class="btn sm" onclick="downloadTemplate(\'classes\')"><i class="fa-solid fa-download"></i> Template</button><button class="btn sm" onclick="document.getElementById(\'importClassesCsv\').click()"><i class="fa-solid fa-upload"></i> Import CSV</button><input type="file" id="importClassesCsv" accept=".csv" style="display:none" onchange="bulkImport(\'classes\', this)"></div></h3>';
 h+='<div style="display:flex;gap:8px;margin-bottom:12px"><select id="classCentreFilter" onchange="filterClassTable()" style="background:var(--panel);border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px"><option value="all">All Centres</option>';
 for(var i=0;i<centres.length;i++){h+='<option value="'+centres[i].id+'">'+centres[i].name+'</option>';}
 h+='</select><select id="classTypeFilter" onchange="filterClassTable()" style="background:var(--panel);border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px"><option value="all">All Types</option><option value="cisco">Cisco</option><option value="extra">Extra</option><option value="activity">Activity</option></select></div>';

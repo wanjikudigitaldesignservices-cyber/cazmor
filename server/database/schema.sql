@@ -453,3 +453,41 @@ CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_classes_scheduled_date ON classes_scheduled(date);
 CREATE INDEX idx_daily_reports_date ON daily_reports(date);
 CREATE INDEX idx_weekly_reports_dates ON weekly_reports(week_start_date, week_end_date);
+
+-- Instructor daily metrics table (KPI, risk, trends)
+CREATE TABLE IF NOT EXISTS instructor_metrics_daily (
+    id SERIAL PRIMARY KEY,
+    date DATE DEFAULT CURRENT_DATE,
+    instructor_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    centre_id INTEGER REFERENCES centres(id) ON DELETE CASCADE,
+    kpi_out_of_50 INTEGER NOT NULL,
+    evidence_age_days_max INTEGER,
+    risk_score_0_100 INTEGER NOT NULL,
+    risk_factors TEXT,
+    recommendations TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(instructor_id, date)
+);
+
+-- Centre daily metrics table (overall health)
+CREATE TABLE IF NOT EXISTS centre_metrics_daily (
+    id SERIAL PRIMARY KEY,
+    date DATE DEFAULT CURRENT_DATE,
+    centre_id INTEGER REFERENCES centres(id) ON DELETE CASCADE,
+    avg_kpi_out_of_50 INTEGER NOT NULL,
+    centre_health_0_100 INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(centre_id, date)
+);
+
+-- Surveillance alerts table (automated AI alerts)
+CREATE TABLE IF NOT EXISTS surveillance_alerts (
+    id SERIAL PRIMARY KEY,
+    alert_date DATE DEFAULT CURRENT_DATE,
+    instructor_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    alert_type VARCHAR(50) NOT NULL CHECK (alert_type IN ('red', 'amber', 'green')),
+    category VARCHAR(100) NOT NULL,
+    message TEXT NOT NULL,
+    is_acknowledged BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

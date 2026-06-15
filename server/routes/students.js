@@ -4,13 +4,14 @@ const { query } = require('../database/db');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const fs = require('fs');
+const { parse } = require('csv-parse/sync');
 
 router.use(authenticateToken);
 
 router.get('/', async (req, res) => {
     try {
         var stream = req.query.stream, search = req.query.search, status = req.query.status;
-        var sql = "SELECT s.*, c.name as centre_name FROM students s LEFT JOIN centres c ON s.centre_id = c.id WHERE 1=1";
+        var sql = "SELECT s.*, c.name as centre_name, (SELECT AVG(total_score) FROM performance_scores ps WHERE ps.student_id = s.id) as avg_score, (SELECT ROUND(COUNT(CASE WHEN ar.status = 'P' THEN 1 END) * 100.0 / NULLIF(COUNT(ar.id), 0), 2) FROM attendance_records ar WHERE ar.student_id = s.id) as attendance_rate FROM students s LEFT JOIN centres c ON s.centre_id = c.id WHERE 1=1";
         var params = [], pc = 0;
         if (req.user.role === 'admin' || req.user.role === 'instructor') { pc++; sql += " AND s.centre_id = $" + pc; params.push(req.user.centre_id); }
         if (stream) { pc++; sql += " AND s.stream = $" + pc; params.push(stream); }
@@ -64,46 +65,57 @@ router.post('/bulk-import', requireRole('admin', 'instructor', 'super_admin'), u
         var content = fs.readFileSync(req.file.path, 'utf8');
         if (content.charCodeAt(0) === 0xFEFF) content = content.slice(1);
         
-        var lines = content.split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
-        if (lines.length < 2) return res.status(400).json({ error: 'Need header + data' });
-        
-        var headers = lines[0].split(',').map(function(h) { return h.trim().toLowerCase().replace(/["']/g,'').replace(/\s+/g,'_'); });
-        
-        var idxFirst = -1, idxLast = -1, idxEmail = -1, idxPhone = -1, idxStream = -1;
-        for (var i = 0; i < headers.length; i++) {
-            var h = headers[i];
-            if (h.includes('first') && h.includes('name')) idxFirst = i;
-            if (h.includes('last') && h.includes('name')) idxLast = i;
-            if (h.includes('email')) idxEmail = i;
-            if (h.includes('phone')) idxPhone = i;
-            if (h.includes('stream')) idxStream = i;
+        let records;
+        try {
+            records = parse(content, {
+                columns: true,
+                skip_empty_lines: true,
+                trim: true
+            });
+        } catch (parseErr) {
+            return res.status(400).json({ error: 'Invalid CSV format: ' + parseErr.message });
         }
         
-        if (idxFirst < 0 || idxLast < 0) {
-            return res.status(400).json({ error: 'Need first_name and last_name columns. Found: ' + headers.join(', ') });
+        if (records.length === 0) {
+            return res.status(400).json({ error: 'CSV file is empty or has no data rows' });
+        }
+        
+        const firstRecord = records[0];
+        const keys = Object.keys(firstRecord);
+        let firstKey = keys.find(k => k.toLowerCase().includes('first') && k.toLowerCase().includes('name'));
+        let lastKey = keys.find(k => k.toLowerCase().includes('last') && k.toLowerCase().includes('name'));
+        let emailKey = keys.find(k => k.toLowerCase().includes('email'));
+        let phoneKey = keys.find(k => k.toLowerCase().includes('phone'));
+        let streamKey = keys.find(k => k.toLowerCase().includes('stream'));
+        let emergencyKey = keys.find(k => k.toLowerCase().includes('emergency'));
+        
+        if (!firstKey || !lastKey) {
+            return res.status(400).json({ error: 'Need first_name and last_name columns. Found: ' + keys.join(', ') });
         }
         
         var imported = 0, errors = [];
         var cid = req.user.centre_id || req.body.centre_id;
         
-        for (var j = 1; j < lines.length; j++) {
-            var cols = lines[j].split(',');
-            if (cols.length < 2) continue;
+        for (var j = 0; j < records.length; j++) {
+            var row = records[j];
+            var fn = row[firstKey];
+            var ln = row[lastKey];
+            var em = emailKey ? row[emailKey] : '';
+            var ph = phoneKey ? row[phoneKey] : '';
+            var st = streamKey ? row[streamKey] : '';
+            var ec = emergencyKey ? row[emergencyKey] : '';
             
-            var fn = String(cols[idxFirst] || '').trim().replace(/["']/g, '');
-            var ln = String(cols[idxLast] || '').trim().replace(/["']/g, '');
-            var em = idxEmail >= 0 ? String(cols[idxEmail] || '').trim().replace(/["']/g, '') : '';
-            var ph = idxPhone >= 0 ? String(cols[idxPhone] || '').trim().replace(/["']/g, '') : '';
-            var st = idxStream >= 0 ? String(cols[idxStream] || '').trim().replace(/["']/g, '') : '';
-            
-            if (!fn || !ln) continue;
+            if (!fn || !ln) {
+                errors.push({ row: j + 2, error: 'Missing name', data: fn + ' ' + ln });
+                continue;
+            }
             if (em && !em.includes('@')) em = '';
             
             try {
-                await query("INSERT INTO students (first_name,last_name,email,phone,stream,centre_id,status) VALUES ($1,$2,$3,$4,$5,$6,'active') ON CONFLICT DO NOTHING", [fn, ln, em || null, ph || null, st || null, cid]);
+                await query("INSERT INTO students (first_name,last_name,email,phone,stream,centre_id,emergency_contact,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'active') ON CONFLICT DO NOTHING", [fn, ln, em || null, ph || null, st || null, cid, ec || null]);
                 imported++;
             } catch (err) {
-                errors.push({ row: j, error: err.message, data: fn + ' ' + ln });
+                errors.push({ row: j + 2, error: err.message, data: fn + ' ' + ln });
             }
         }
         res.json({ message: 'Import done', imported: imported, errors: errors.slice(0, 5), total_errors: errors.length });

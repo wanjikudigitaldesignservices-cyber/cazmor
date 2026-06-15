@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { query } = require('../database/db');
 const { authenticateToken, requireRole } = require('../middleware/auth');
+const fs = require('fs');
+const { parse } = require('csv-parse/sync');
+const upload = require('../middleware/upload');
 
 router.use(authenticateToken);
 
@@ -201,6 +204,49 @@ router.post('/feedback', requireRole('admin', 'instructor', 'super_admin'), asyn
         console.error('Add feedback error:', error);
         res.status(500).json({ error: 'Internal server error' });
     }
+});
+
+router.post('/bulk-import', requireRole('admin', 'instructor', 'super_admin'), upload.single('csv'), async (req, res) => {
+    try {
+        if (!req.file) return res.status(400).json({ error: 'CSV file required' });
+        var content = fs.readFileSync(req.file.path, 'utf8');
+        if (content.charCodeAt(0) === 0xFEFF) content = content.slice(1);
+        let records;
+        try { records = parse(content, { columns: true, skip_empty_lines: true, trim: true }); } 
+        catch (parseErr) { return res.status(400).json({ error: 'Invalid CSV format: ' + parseErr.message }); }
+        
+        var imported = 0, errors = [];
+        for (let j = 0; j < records.length; j++) {
+            let row = records[j];
+            let email = row.student_email || row.Student_Email;
+            let mnum = row.module_number || row.Module_Number;
+            let mname = row.module_name || row.Module_Name || 'Module ' + mnum;
+            let qs = parseFloat(row.quiz_score || row.Quiz_Score) || 0;
+            let ps = parseFloat(row.practical_score || row.Practical_Score) || 0;
+            let es = parseFloat(row.exam_score || row.Exam_Score) || 0;
+            
+            if (!email || !mnum) { errors.push({ row: j + 2, error: 'Missing student_email or module_number' }); continue; }
+            
+            try {
+                let sRes = await query("SELECT id, centre_id FROM students WHERE email ILIKE $1 LIMIT 1", [email]);
+                if (sRes.rows.length === 0) { errors.push({ row: j + 2, error: 'Student not found: ' + email }); continue; }
+                
+                let sid = sRes.rows[0].id;
+                let scid = sRes.rows[0].centre_id;
+                
+                if (req.user.role !== 'super_admin' && scid !== req.user.centre_id) {
+                    errors.push({ row: j + 2, error: 'Student belongs to a different centre: ' + email }); continue;
+                }
+                
+                await query(
+                    "INSERT INTO performance_scores (student_id, module_number, module_name, quiz_score, practical_score, exam_score) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (student_id, module_number) DO UPDATE SET module_name = $3, quiz_score = $4, practical_score = $5, exam_score = $6, updated_at = NOW()",
+                    [sid, mnum, mname, qs, ps, es]
+                );
+                imported++;
+            } catch (dbErr) { errors.push({ row: j + 2, error: dbErr.message }); }
+        }
+        res.json({ imported, errors });
+    } catch (error) { res.status(500).json({ error: error.message }); }
 });
 
 module.exports = router;

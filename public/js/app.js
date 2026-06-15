@@ -35,6 +35,15 @@ function navigateTo(page) {
     var pageTitle = document.getElementById('pageTitle');
     if (pageTitle) pageTitle.textContent = titles[page] || page;
     loadPage(page);
+    
+    if (window.innerWidth <= 768) {
+        var sidebar = document.getElementById('sidebar');
+        var overlay = document.getElementById('sidebarOverlay');
+        if (sidebar && !sidebar.classList.contains('collapsed')) {
+            sidebar.classList.add('collapsed');
+            if (overlay) overlay.classList.remove('show');
+        }
+    }
 }
 
 function loadPage(page) {
@@ -72,14 +81,34 @@ function setupThemeToggle() {
 function setupMobileMenu() {
     var toggle = document.getElementById('menuToggle');
     var sidebar = document.getElementById('sidebar');
+    var overlay = document.getElementById('sidebarOverlay');
+    
     if (toggle && sidebar) {
-        toggle.addEventListener('click', function() { sidebar.classList.toggle('open'); sidebar.classList.toggle('collapsed'); });
+        toggle.addEventListener('click', function(e) { 
+            e.stopPropagation();
+            toggleSidebar(); 
+        });
+    }
+    if (overlay) {
+        overlay.addEventListener('click', function() {
+            toggleSidebar();
+        });
     }
 }
 
 function toggleSidebar() {
     var sidebar = document.getElementById('sidebar');
-    if (sidebar) { sidebar.classList.toggle('collapsed'); sidebar.classList.toggle('open'); }
+    var overlay = document.getElementById('sidebarOverlay');
+    if (sidebar) { 
+        sidebar.classList.toggle('collapsed'); 
+        if (window.innerWidth <= 768 && overlay) {
+            if (sidebar.classList.contains('collapsed')) {
+                overlay.classList.remove('show');
+            } else {
+                overlay.classList.add('show');
+            }
+        }
+    }
 }
 
 function displayCentreInfo(){var user=getUser();if(!user)return;var roleBadge=document.getElementById("roleBadge");var centreName=document.getElementById("centreNameDisplay");var centreLoc=document.getElementById("centreLocationDisplay");if(!roleBadge||!centreName)return;if(user.role==="admin"){roleBadge.textContent="CENTRE ADMIN";roleBadge.style.background="rgba(124,58,237,0.2)";roleBadge.style.color="#c4b5fd";roleBadge.style.border="1px solid rgba(124,58,237,0.4)";}else if(user.role==="instructor"){roleBadge.textContent="INSTRUCTOR";roleBadge.style.background="rgba(0,180,216,0.2)";roleBadge.style.color="#67e8f9";roleBadge.style.border="1px solid rgba(0,180,216,0.4)";}if(user.centre_id){fetch("/api/admin/centres/"+user.centre_id,{headers:{"Authorization":"Bearer "+getToken()}}).then(r=>r.json()).then(c=>{if(c.name){centreName.textContent=c.name;centreLoc.textContent=c.location||"";}}).catch(()=>{});}else{centreName.textContent="Super Admin";centreLoc.textContent="All Centres";}}

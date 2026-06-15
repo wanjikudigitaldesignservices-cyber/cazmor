@@ -17,6 +17,8 @@ const storage = multer.diskStorage({
             dest = path.join(uploadDir, 'evidence');
         } else if (file.fieldname === 'csv' || file.fieldname === 'import_file') {
             dest = path.join(uploadDir, 'imports');
+        } else if (file.fieldname === 'template_csv') {
+            dest = path.join(uploadDir, 'templates');
         } else if (file.fieldname === 'certificate') {
             dest = path.join(uploadDir, 'certificates');
         } else if (file.fieldname === 'report_attachment') {
@@ -46,7 +48,7 @@ const fileFilter = (req, file, cb) => {
         } else {
             cb(new Error('Only image files are allowed (JPEG, PNG, GIF, WebP)'), false);
         }
-    } else if (file.fieldname === 'csv' || file.fieldname === 'import_file') {
+    } else if (file.fieldname === 'csv' || file.fieldname === 'import_file' || file.fieldname === 'template_csv') {
         if (file.mimetype === 'text/csv' || file.originalname.endsWith('.csv')) {
             cb(null, true);
         } else {

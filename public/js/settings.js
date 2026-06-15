@@ -164,15 +164,50 @@ async function viewCurrentModules() {
 }
 
 function loadDataTab(content) {
+    var user = getUser();
+    var adminHTML = '';
+    if (user && (user.role === 'super_admin' || user.role === 'admin')) {
+        adminHTML = '<hr style="margin:24px 0">' +
+            '<h4 style="margin-bottom:12px">Global CSV Templates</h4>' +
+            '<div class="grid-2" style="gap:16px;margin-bottom:20px">' +
+                '<div style="padding:20px;background:#fff8f1;border-radius:12px;text-align:center;border:1px solid #fef3c7"><i class="fas fa-file-csv" style="font-size:32px;color:#f59e0b"></i><h4 style="margin-top:8px">Student CSV Template</h4><p style="font-size:13px;color:var(--text-secondary)">Upload the master template used by instructors</p>' +
+                '<input type="file" id="templateCsvFile" accept=".csv" style="display:none" onchange="uploadCSVTemplate()">' +
+                '<button class="btn btn-primary btn-sm" onclick="document.getElementById(\'templateCsvFile\').click()">Upload Template</button></div>' +
+            '</div>';
+    }
+
     content.innerHTML = '<div class="settings-section"><h3><i class="fas fa-database"></i> Data Management</h3>' +
         '<div class="grid-2" style="gap:16px;margin-bottom:20px">' +
             '<div style="padding:20px;background:#f8fafc;border-radius:12px;text-align:center"><i class="fas fa-download" style="font-size:32px;color:#3b82f6"></i><h4 style="margin-top:8px">Export All Data</h4><p style="font-size:13px;color:var(--text-secondary)">Download complete system data</p><button class="btn btn-primary btn-sm" onclick="exportData()">Export</button></div>' +
             '<div style="padding:20px;background:#f8fafc;border-radius:12px;text-align:center"><i class="fas fa-upload" style="font-size:32px;color:#10b981"></i><h4 style="margin-top:8px">Import Data</h4><p style="font-size:13px;color:var(--text-secondary)">Restore from backup file</p><button class="btn btn-outline btn-sm" onclick="showToast(\'Import coming soon\',\'info\')">Import</button></div>' +
             '<div style="padding:20px;background:#f8fafc;border-radius:12px;text-align:center"><i class="fas fa-cloud-download-alt" style="font-size:32px;color:#8b5cf6"></i><h4 style="margin-top:8px">Download Backup</h4><p style="font-size:13px;color:var(--text-secondary)">Full system backup</p><button class="btn btn-outline btn-sm" onclick="exportData()">Backup</button></div>' +
             '<div style="padding:20px;background:#fef2f2;border-radius:12px;text-align:center"><i class="fas fa-exclamation-triangle" style="font-size:32px;color:#ef4444"></i><h4 style="margin-top:8px">Reset System</h4><p style="font-size:13px;color:var(--text-secondary)">Clear all data</p><button class="btn btn-danger btn-sm" onclick="resetSystem()">Reset</button></div>' +
-        '</div></div>';
+        '</div>' + adminHTML + '</div>';
 }
 
-function exportData() { window.open('/api/settings/export', '_blank'); showToast('Export started!','success'); }
+function exportData() { window.open('/api/settings/export?token=' + localStorage.getItem('token'), '_blank'); showToast('Export started!','success'); }
 
 function resetSystem() { if (!confirm('WARNING: This will reset all data. Are you sure?')) return; if (!confirm('FINAL WARNING: All data will be lost. Continue?')) return; showToast('System reset would be performed here','warning'); }
+
+async function uploadCSVTemplate() {
+    var fileInput = document.getElementById('templateCsvFile');
+    if (!fileInput.files || fileInput.files.length === 0) return;
+    var formData = new FormData();
+    formData.append('template_csv', fileInput.files[0]);
+    try {
+        showLoading();
+        var res = await fetch('/api/settings/template', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + localStorage.getItem('token') },
+            body: formData
+        });
+        var data = await res.json();
+        hideLoading();
+        if (!res.ok) throw new Error(data.error || 'Failed to upload template');
+        showToast('Global CSV Template updated successfully!', 'success');
+        fileInput.value = ''; // Reset
+    } catch (e) {
+        hideLoading();
+        showToast('Error: ' + e.message, 'error');
+    }
+}

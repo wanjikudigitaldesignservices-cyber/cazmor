@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { query } = require('../database/db');
 const { authenticateToken, requireRole } = require('../middleware/auth');
+const fs = require('fs');
+const { parse } = require('csv-parse/sync');
+const upload = require('../middleware/upload');
 router.use(authenticateToken);
 
 router.get('/status', async (req, res) => {
@@ -161,6 +164,53 @@ router.post('/preventive', requireRole('admin', 'instructor', 'super_admin'), as
     try {
         var result = await query('INSERT INTO preventive_maintenance (centre_id, device_type, device_id, task_description, frequency, next_due) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [req.user.centre_id, req.body.device_type, req.body.device_id || 0, req.body.task_description, req.body.frequency, req.body.next_due]);
         res.status(201).json(result.rows[0]);
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+router.post('/bulk-import', requireRole('admin', 'instructor', 'super_admin'), upload.single('csv'), async (req, res) => {
+    try {
+        if (!req.file) return res.status(400).json({ error: 'CSV file required' });
+        var content = fs.readFileSync(req.file.path, 'utf8');
+        if (content.charCodeAt(0) === 0xFEFF) content = content.slice(1);
+        let records;
+        try { records = parse(content, { columns: true, skip_empty_lines: true, trim: true }); } 
+        catch (parseErr) { return res.status(400).json({ error: 'Invalid CSV format: ' + parseErr.message }); }
+        
+        var imported = 0, errors = [];
+        for (let j = 0; j < records.length; j++) {
+            let row = records[j];
+            let dc = (row.device_category || row.Device_Category || '').toLowerCase();
+            let brand = row.brand || row.Brand || 'Unknown';
+            let model = row.model || row.Model || '';
+            let sn = row.serial_number || row.Serial_Number;
+            let status = (row.status || row.Status || 'available').toLowerCase();
+            let notes = row.notes || row.Notes || '';
+            let cid = req.user.centre_id || req.body.centre_id;
+            
+            if (!dc) { errors.push({ row: j + 2, error: 'Missing device_category (laptop/workstation/equipment/other)' }); continue; }
+            if (!cid) { errors.push({ row: j + 2, error: 'Centre ID required' }); continue; }
+            
+            try {
+                if (dc === 'laptop') {
+                    if (!sn) sn = 'SN-' + Date.now() + Math.random().toString(36).substr(2,4);
+                    await query('INSERT INTO lab_laptops (brand, model, serial_number, centre_id, status, notes) VALUES ($1,$2,$3,$4,$5,$6)', [brand, model, sn, cid, status, notes]);
+                } else if (dc === 'workstation') {
+                    let wnum = row.workstation_number || row.Workstation_Number;
+                    if (!wnum) throw new Error('Workstation requires workstation_number');
+                    await query('INSERT INTO lab_workstations (workstation_number, centre_id, status, notes) VALUES ($1,$2,$3,$4)', [wnum, cid, status === 'available' ? 'functional' : status, notes]);
+                } else if (dc === 'equipment') {
+                    let eqtype = row.equipment_type || row.Equipment_Type || 'Unknown';
+                    if (!sn) sn = 'EQ-' + Date.now() + Math.random().toString(36).substr(2,4);
+                    await query('INSERT INTO lab_equipment (equipment_type, brand, model, serial_number, centre_id, status, notes) VALUES ($1,$2,$3,$4,$5,$6,$7)', [eqtype, brand, model, sn, cid, status, notes]);
+                } else {
+                    let eqtype = row.equipment_type || row.Equipment_Type || 'Unknown';
+                    if (!sn) sn = 'DEV-' + Date.now() + Math.random().toString(36).substr(2,4);
+                    await query('INSERT INTO lab_other_devices (device_type, brand, model, serial_number, centre_id, status, notes) VALUES ($1,$2,$3,$4,$5,$6,$7)', [eqtype, brand, model, sn, cid, status, notes]);
+                }
+                imported++;
+            } catch (dbErr) { errors.push({ row: j + 2, error: dbErr.message }); }
+        }
+        res.json({ imported, errors });
     } catch (error) { res.status(500).json({ error: error.message }); }
 });
 

@@ -3,6 +3,8 @@ const router = express.Router();
 const { query } = require('../database/db');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 const upload = require('../middleware/upload');
+const fs = require('fs');
+const { parse } = require('csv-parse/sync');
 router.use(authenticateToken);
 
 router.get('/scheduled', async (req, res) => {
@@ -132,5 +134,49 @@ router.post('/evidence', requireRole('admin', 'instructor', 'super_admin'), uplo
     } catch (error) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
-module.exports = router;
+router.post('/bulk-import', requireRole('admin', 'instructor', 'super_admin'), upload.single('csv'), async (req, res) => {
+    try {
+        if (!req.file) return res.status(400).json({ error: 'CSV file required' });
+        var content = fs.readFileSync(req.file.path, 'utf8');
+        if (content.charCodeAt(0) === 0xFEFF) content = content.slice(1);
+        let records;
+        try { records = parse(content, { columns: true, skip_empty_lines: true, trim: true }); } 
+        catch (parseErr) { return res.status(400).json({ error: 'Invalid CSV format: ' + parseErr.message }); }
+        
+        var imported = 0, errors = [];
+        for (let j = 0; j < records.length; j++) {
+            let row = records[j];
+            let date = row.date || row.Date;
+            let stream = row.stream || row.Stream;
+            let ctype = (row.class_type || row.Class_Type || 'cisco').toLowerCase();
+            let mnum = row.module_number || row.Module_Number;
+            let email = row.instructor_email || row.Instructor_Email;
+            
+            if (!date || !stream) { errors.push({ row: j + 2, error: 'Missing date or stream' }); continue; }
+            
+            let iid = req.user.id;
+            if (req.user.role === 'admin' || req.user.role === 'super_admin') {
+                if (email) {
+                    let uRes = await query("SELECT id FROM users WHERE email ILIKE $1 LIMIT 1", [email]);
+                    if (uRes.rows.length > 0) iid = uRes.rows[0].id;
+                    else { errors.push({ row: j + 2, error: 'Instructor not found: ' + email }); continue; }
+                }
+            }
+            
+            let cid = req.user.centre_id;
+            if (!cid && req.user.role === 'super_admin') {
+                let cuRes = await query("SELECT centre_id FROM users WHERE id = $1", [iid]);
+                if (cuRes.rows.length > 0) cid = cuRes.rows[0].centre_id;
+            }
+            if (!cid) { errors.push({ row: j + 2, error: 'No centre found for this class' }); continue; }
+            
+            try {
+                await query("INSERT INTO classes_scheduled (class_type, stream, centre_id, date, module_number, instructor_id, status) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled')", [ctype, stream, cid, date, mnum || null, iid]);
+                imported++;
+            } catch (dbErr) { errors.push({ row: j + 2, error: dbErr.message }); }
+        }
+        res.json({ imported, errors });
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
 
+module.exports = router;

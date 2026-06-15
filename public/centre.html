@@ -33,8 +33,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{padding:10px 12px;ba
 </style>
 </head>
 <body>
-<div class="app">
-<aside class="sidebar">
+<div id="app">
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<aside class="sidebar" id="sidebar">
 <h2><i class="fa-solid fa-building"></i> Centre Admin</h2>
 <div style="margin-bottom:12px;padding:8px;background:rgba(255,255,255,0.08);border-radius:8px;text-align:center">
 <span style="font-size:10px;padding:4px 10px;border-radius:10px;display:inline-block;background:rgba(167,139,250,0.2);color:#c4b5fd;border:1px solid rgba(167,139,250,0.4)">CENTRE ADMIN</span>
@@ -55,7 +56,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{padding:10px 12px;ba
 <div style="margin-top:auto"><button class="btn" onclick="logout()" style="width:100%;color:var(--danger);border-color:var(--danger)">Logout</button></div>
 </aside>
 <main class="main">
-<div class="topbar"><h3 id="pageTitle" style="color:var(--accent);margin:0">Dashboard</h3><button class="btn" onclick="refresh()"><i class="fa-solid fa-rotate"></i>Refresh</button></div>
+<div class="topbar">
+<button class="menu-toggle" id="menuToggle" onclick="document.getElementById('sidebar').classList.toggle('collapsed'); document.getElementById('sidebarOverlay').classList.toggle('show');" style="display:none;margin-right:12px;background:none;border:none;color:var(--text);font-size:20px;cursor:pointer"><i class="fa-solid fa-bars"></i></button>
+<h3 id="pageTitle" style="color:var(--accent);margin:0;flex:1">Dashboard</h3><button class="btn" onclick="refresh()"><i class="fa-solid fa-rotate"></i>Refresh</button></div>
 <div class="content" id="content">
 <section class="section active" id="sec-dashboard"><div id="dashContent">Loading...</div></section>
 <section class="section" id="sec-students"><div id="studentContent">Loading...</div></section>
@@ -99,6 +102,7 @@ var d=await r.json();if(!r.ok)throw new Error(d.error||'Failed');return d;
 }
 
 function nav(page){
+if(window.innerWidth<=768){document.getElementById('sidebar').classList.add('collapsed');document.getElementById('sidebarOverlay').classList.remove('show');}
 document.querySelectorAll('#nav .nav-item').forEach(function(i){i.classList.remove('active')});
 var el=document.querySelector('[data-page="'+page+'"]');if(el)el.classList.add('active');
 document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active')});
@@ -112,6 +116,10 @@ else if(page==='delivery')loadDelivery();else if(page==='classes')loadClasses();
 else if(page==='feedback')loadFeedback();else if(page==='kpi')loadKPI();
 }
 function refresh(){var a=document.querySelector('#nav .nav-item.active');nav(a?a.dataset.page:'dashboard')}
+document.getElementById('sidebarOverlay').addEventListener('click', function() {
+    document.getElementById('sidebar').classList.add('collapsed');
+    this.classList.remove('show');
+});
 
 async function loadCentreInfo(){
 var user=getUser();var cn=document.getElementById('centreNameDisplay');

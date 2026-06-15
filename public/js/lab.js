@@ -120,10 +120,37 @@ function toggleAllDev(){var cb=document.getElementById('selAllDev');var ch=docum
 function updateDevSel(){var ch=document.querySelectorAll('.dev-check:checked');selectedDevices=[];for(var i=0;i<ch.length;i++)selectedDevices.push(parseInt(ch[i].value));var b=document.getElementById('bulkDelDevBtn');var cnt=document.getElementById('devSelCount');if(cnt)cnt.textContent=selectedDevices.length;if(b)b.style.display=selectedDevices.length>0?'inline-flex':'none';}
 async function bulkDelDev(){if(selectedDevices.length===0)return;if(!confirm('Delete '+selectedDevices.length+' device(s)?'))return;try{showLoading();for(var i=0;i<selectedDevices.length;i++)await API.lab.deleteDevice(selectedDevices[i]);showToast('Deleted','success');await loadLabData();switchInv('devices');}catch(e){hideLoading();showToast('Error: '+e.message,'error');}}
 
-function dlTpl(type) { var csv=''; if(type==='laptops')csv='ITEM,DEVICE MODEL,SERIALNUMBER,ASSIGNED TO,DESIGNATION,CONDITION,UAF SIGNED,UAF SIGN DATE,NOTES\n1,Dell Latitude,DL-001,John,Instructor,Good,Yes,2025-12-31,\n2,HP EliteBook,HP-001,Jane,Student,Working,Yes,2025-06-30,'; else if(type==='equipment')csv='Station,Item,Model,Serial Number,Location,Working/Not working,Comment\n1,Mercer Monitor,Mecer,VGA001,Computer Lab,Working,\n,N-computing,Mecer,L300,Computer Lab,Working,\n,Mecer Keyboard,Mecer,OMK001,Computer Lab,Working,\n,Mecer Mouse,Mecer,OMM001,Computer Lab,Working,'; else csv='DEVICE TYPE,MODEL,SERIAL NUMBER,LOCATION,CONDITION,NOTES\nProjector,Epson EB-X41,EPS-001,Lab Room A,Available,\nPrinter,HP LaserJet,HP-001,Admin Office,Available,'; downloadFile(csv, type+'_template.csv', 'text/csv'); showToast('Template downloaded','success'); }
+function dlTpl(type) {
+    window.open('/api/settings/template?category=lab&token=' + getToken(), '_blank');
+    showToast('Template downloaded', 'success');
+}
 
-async function upCSV(event, type) { var file=event.target.files[0];if(!file)return;try{showLoading();var text=await file.text();var lines=text.split('\n');var count=0;currentStation='1'; for(var i=1;i<lines.length;i++){var p=lines[i].split(',');if(p.length<2)continue; if(type==='laptops'){await API.lab.addLaptop({brand:'Laptop',model:(p[1]||'').trim(),serial_number:(p[2]||'SN-'+Date.now()+'-'+i).trim(),status:'available'});count++;} else if(type==='equipment'){var st=(p[0]||'').trim();if(st!==''&&!isNaN(parseInt(st)))currentStation=st;var item=(p[1]||'').trim();var model=(p[2]||'').trim();var sn=(p[3]||'').trim();if(item&&model){await API.lab.addEquipment({equipment_type:item,model:model,serial_number:(sn||'SN-'+Date.now()+'-'+i)+'-'+i,location:'Computer Lab | Station '+currentStation,status:(p[5]||p[6]||'Working').trim().toLowerCase().includes('work')?'available':'maintenance',notes:(p[6]||p[7]||'').trim()});count++;}} else{await API.lab.addDevice({device_type:(p[0]||'Device').trim(),model:(p[1]||'').trim(),serial_number:(p[2]||'DEV-'+Date.now()+'-'+i).trim(),location:(p[3]||'').trim(),status:'available'});count++;}} showToast(count+' items imported','success');await loadLabData();await loadLabTab();}catch(e){showToast('Error: '+e.message,'error');}finally{hideLoading();event.target.value='';}}
-
+async function upCSV(event, type) {
+    var file = event.target.files[0];
+    if (!file) return;
+    var formData = new FormData();
+    formData.append('csv', file);
+    showToast('Importing...', 'info');
+    try {
+        var res = await fetch('/api/lab/bulk-import', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + getToken() },
+            body: formData
+        });
+        var data = await tryJson(res);
+        if (!res.ok) throw new Error(data.error || 'Import failed');
+        
+        showToast('Imported ' + data.imported + ' records' + (data.errors && data.errors.length > 0 ? ' (' + data.errors.length + ' errors)' : ''), data.errors && data.errors.length > 0 ? 'warning' : 'success');
+        
+        await loadLabData();
+        await loadLabTab();
+    } catch(e) {
+        showToast('Error: ' + e.message, 'error');
+        await loadLabData();
+        await loadLabTab();
+    }
+    event.target.value = '';
+}
 async function editLaptop(id){var l=allLaptops.find(function(x){return x.id===id;});if(!l)return;var ns=l.status==='available'?'assigned':l.status==='assigned'?'maintenance':'available';try{await API.lab.updateLaptop(id,{status:ns});showToast('Updated','success');await loadLabData();await loadLabTab();}catch(e){showToast('Error: '+e.message,'error');}}
 async function delLaptop(id){if(!confirm('Delete?'))return;try{await API.lab.deleteLaptop(id);showToast('Deleted','success');await loadLabData();await loadLabTab();}catch(e){showToast('Error: '+e.message,'error');}}
 async function editEquip(id){var e=allEquipment.find(function(x){return x.id===id;});if(!e)return;var ns=e.status==='available'?'maintenance':'available';try{await API.lab.updateEquipment(id,{status:ns});showToast('Updated','success');await loadLabData();switchInv('equipment');}catch(err){showToast('Error: '+err.message,'error');}}

@@ -3,6 +3,9 @@ const router = express.Router();
 const { query } = require('../database/db');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 const bcrypt = require('bcryptjs');
+const fs = require('fs');
+const { parse } = require('csv-parse/sync');
+const upload = require('../middleware/upload');
 
 router.use(authenticateToken);
 router.use(requireRole('super_admin', 'admin'));
@@ -169,6 +172,76 @@ router.delete('/users/:id', requireRole('super_admin'), async (req, res) => {
     try {
         await query('DELETE FROM users WHERE id = $1', [req.params.id]);
         res.json({ message: 'User deleted' });
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+router.post('/centres/bulk-import', requireRole('super_admin'), upload.single('csv'), async (req, res) => {
+    try {
+        if (!req.file) return res.status(400).json({ error: 'CSV file required' });
+        var content = fs.readFileSync(req.file.path, 'utf8');
+        if (content.charCodeAt(0) === 0xFEFF) content = content.slice(1);
+        let records;
+        try { records = parse(content, { columns: true, skip_empty_lines: true, trim: true }); } 
+        catch (parseErr) { return res.status(400).json({ error: 'Invalid CSV format: ' + parseErr.message }); }
+        
+        var imported = 0, errors = [];
+        for (let j = 0; j < records.length; j++) {
+            let row = records[j];
+            let name = row.name || row.Name;
+            let loc = row.location || row.Location;
+            let aname = row.admin_name || row.Admin_Name;
+            let aemail = row.admin_email || row.Admin_Email;
+            let apass = row.admin_password || row.Admin_Password;
+            if (!name || !loc) { errors.push({ row: j + 2, error: 'Missing name or location' }); continue; }
+            try {
+                let centreResult = await query("INSERT INTO centres (name, location, status) VALUES ($1, $2, 'active') RETURNING id", [name, loc]);
+                if (aemail && apass) {
+                    let salt = await bcrypt.genSalt(10);
+                    let password_hash = await bcrypt.hash(apass, salt);
+                    await query("INSERT INTO users (name, email, password_hash, centre_id, role, status) VALUES ($1, $2, $3, $4, 'admin', 'active')", [aname || name + ' Admin', aemail, password_hash, centreResult.rows[0].id]);
+                }
+                imported++;
+            } catch (dbErr) { errors.push({ row: j + 2, error: dbErr.message }); }
+        }
+        res.json({ imported, errors });
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+router.post('/users/bulk-import', requireRole('super_admin', 'admin'), upload.single('csv'), async (req, res) => {
+    try {
+        if (!req.file) return res.status(400).json({ error: 'CSV file required' });
+        var content = fs.readFileSync(req.file.path, 'utf8');
+        if (content.charCodeAt(0) === 0xFEFF) content = content.slice(1);
+        let records;
+        try { records = parse(content, { columns: true, skip_empty_lines: true, trim: true }); } 
+        catch (parseErr) { return res.status(400).json({ error: 'Invalid CSV format: ' + parseErr.message }); }
+        
+        var imported = 0, errors = [];
+        for (let j = 0; j < records.length; j++) {
+            let row = records[j];
+            let name = row.name || row.Name || row.first_name || row.first_name + ' ' + row.last_name;
+            let email = row.email || row.Email;
+            let pass = row.password || row.Password;
+            let role = (row.role || row.Role || 'instructor').toLowerCase();
+            let cname = row.centre_name || row.Centre_Name;
+            
+            if (!name || !email || !pass) { errors.push({ row: j + 2, error: 'Missing name, email, or password' }); continue; }
+            
+            let cid = req.user.centre_id;
+            if (req.user.role === 'super_admin' && cname) {
+                let cRes = await query("SELECT id FROM centres WHERE name ILIKE $1 LIMIT 1", ['%'+cname+'%']);
+                if (cRes.rows.length > 0) cid = cRes.rows[0].id;
+            }
+            if (!cid) { errors.push({ row: j + 2, error: 'Centre required for user: ' + name }); continue; }
+            
+            try {
+                let salt = await bcrypt.genSalt(10);
+                let hash = await bcrypt.hash(pass, salt);
+                await query("INSERT INTO users (name, email, password_hash, role, centre_id, status) VALUES ($1, $2, $3, $4, $5, 'active')", [name, email, hash, role, cid]);
+                imported++;
+            } catch (dbErr) { errors.push({ row: j + 2, error: dbErr.message }); }
+        }
+        res.json({ imported, errors });
     } catch (error) { res.status(500).json({ error: error.message }); }
 });
 

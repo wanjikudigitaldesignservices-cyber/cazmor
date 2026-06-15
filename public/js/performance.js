@@ -102,7 +102,7 @@ function renderAssessTable() {
 }
 
 async function loadCiscoExams(content) { allStudents = await API.students.getAll(); allScores = await API.performance.get();
-    content.innerHTML = '<div class="card"><div class="card-header"><h3>Cisco Exams (40%)</h3><button class="btn btn-outline" onclick="document.getElementById(\'ciscoCsvUpload\').click()"><i class="fas fa-upload"></i> Upload CSV</button><input type="file" id="ciscoCsvUpload" accept=".csv" style="display:none" onchange="handleCiscoCsvUpload(event)"></div><div style="margin-bottom:12px;padding:10px;background:#fef3c7;border-radius:8px;font-size:13px">CSV: student_id, module_number, exam_score</div><table><thead><tr><th>Student</th><th>Module</th><th>Exam Score</th></tr></thead><tbody id="ciscoTable"></tbody></table></div>';
+    content.innerHTML = '<div class="card"><div class="card-header"><h3>Cisco Exams (40%)</h3><div style="display:flex;gap:8px"><button class="btn btn-outline" onclick="window.open(\'/api/settings/template?category=performance&token=\'+getToken(), \'_blank\')"><i class="fas fa-download"></i> Template</button><button class="btn btn-outline" onclick="document.getElementById(\'ciscoCsvUpload\').click()"><i class="fas fa-upload"></i> Upload CSV</button></div><input type="file" id="ciscoCsvUpload" accept=".csv" style="display:none" onchange="handleCiscoCsvUpload(event)"></div><div style="margin-bottom:12px;padding:10px;background:#fef3c7;border-radius:8px;font-size:13px">Download the template, fill in the exam scores, and upload it to bulk update records.</div><table><thead><tr><th>Student</th><th>Module</th><th>Exam Score</th></tr></thead><tbody id="ciscoTable"></tbody></table></div>';
     var cisco = allScores.filter(function(s) { return s.exam_score > 0; });
     var tbody = document.getElementById('ciscoTable');
     if (cisco.length === 0) { tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:20px">No exam scores</td></tr>'; return; }
@@ -112,10 +112,25 @@ async function loadCiscoExams(content) { allStudents = await API.students.getAll
 
 async function handleCiscoCsvUpload(event) {
     var file = event.target.files[0]; if (!file) return;
-    try { showLoading(); var text = await file.text(); var lines = text.split('\n'); var scores = [];
-        for (var i = 1; i < lines.length; i++) { var p = lines[i].split(','); if (p.length < 3) continue; var sid = parseInt(p[0].trim()), mod = parseInt(p[1].trim()), ex = parseFloat(p[2].trim()); if (!isNaN(sid)&&!isNaN(mod)&&!isNaN(ex)) scores.push({ student_id: sid, module_number: mod, module_name: 'Module '+mod, quiz_score:0, practical_score:0, exam_score:ex }); }
-        await API.performance.saveBulk({ scores: scores }); showToast(scores.length+' exam scores uploaded','success'); allScores = await API.performance.get(); await loadPerformanceTab();
-    } catch (e) { showToast('Error: '+e.message,'error'); } finally { hideLoading(); event.target.value = ''; }
+    var formData = new FormData();
+    formData.append('csv', file);
+    showToast('Importing...', 'info');
+    try {
+        var res = await fetch('/api/performance/bulk-import', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + getToken() },
+            body: formData
+        });
+        var data = await tryJson(res);
+        if (!res.ok) throw new Error(data.error || 'Import failed');
+        showToast('Imported ' + data.imported + ' scores' + (data.errors && data.errors.length > 0 ? ' (' + data.errors.length + ' errors)' : ''), data.errors && data.errors.length > 0 ? 'warning' : 'success');
+        allScores = await API.performance.get();
+        await loadPerformanceTab();
+    } catch(e) {
+        showToast('Error: ' + e.message, 'error');
+    } finally {
+        event.target.value = '';
+    }
 }
 
 async function loadCombinedScores(content) { allStudents = await API.students.getAll(); allScores = await API.performance.get();
